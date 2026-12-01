@@ -60,6 +60,7 @@ import { getLocalDateStr } from '../../utils/dateUtils';
 import { exportToPDF } from '../../utils/exportDocument';
 import { printReceiptViaWindow } from '../../utils/printReceipt';
 import { SHOP_LOGO_URL, FALLBACK_SVG_LOGO } from '../../assets/logo';
+import { SalesCalendar } from './SalesCalendar';
 
 interface EnterpriseExecutiveDashboardProps {
   onNavigateToTab?: (tab: string) => void;
@@ -104,7 +105,7 @@ export const EnterpriseExecutiveDashboard: React.FC<EnterpriseExecutiveDashboard
   const [selectedBranchId, setSelectedBranchId] = useState<string>('all');
   // Which part of the dashboard is on screen
   const [showAllSlow, setShowAllSlow] = useState(false);
-  const [view, setView] = useState<'ov' | 'menu' | 'money' | 'people' | 'history'>('ov');
+  const [view, setView] = useState<'ov' | 'cal' | 'menu' | 'money' | 'people' | 'history'>('ov');
 
   // Sales Overview Granularity (Daily, Weekly, Monthly, Yearly)
   const [salesOverviewPeriod, setSalesOverviewPeriod] = useState<'daily' | 'weekly' | 'monthly' | 'yearly'>('daily');
@@ -1163,6 +1164,7 @@ export const EnterpriseExecutiveDashboard: React.FC<EnterpriseExecutiveDashboard
         <div className="flex gap-1 overflow-x-auto no-scrollbar border-t border-slate-800 pt-2" role="tablist" aria-label="หมวดรายงาน">
           {([
             ['ov', 'ภาพรวม'],
+            ['cal', 'ปฏิทิน'],
             ['menu', 'เมนู'],
             ['money', 'ต้นทุน & เงิน'],
             ['people', 'ลูกค้า & ช่วงเวลา'],
@@ -1189,6 +1191,21 @@ export const EnterpriseExecutiveDashboard: React.FC<EnterpriseExecutiveDashboard
           </div>
         )}
       </div>
+
+      {view === 'cal' && (
+        <SalesCalendar
+          orders={orders}
+          expenses={expenses}
+          incomes={incomes}
+          branchId={selectedBranchId}
+          onOpenBills={day => {
+            setDatePreset('custom');
+            setStartDate(day);
+            setEndDate(day);
+            setView('history');
+          }}
+        />
+      )}
 
       {view === 'ov' && (
         <>
