@@ -106,6 +106,8 @@ export const EnterpriseExecutiveDashboard: React.FC<EnterpriseExecutiveDashboard
   // Which part of the dashboard is on screen
   const [showAllSlow, setShowAllSlow] = useState(false);
   const [view, setView] = useState<'ov' | 'cal' | 'menu' | 'money' | 'people' | 'history'>('ov');
+  // The period before the calendar opened one day's bills
+  const [restoreRange, setRestoreRange] = useState<{ preset: typeof datePreset; start: string; end: string } | null>(null);
 
   // Sales Overview Granularity (Daily, Weekly, Monthly, Yearly)
   const [salesOverviewPeriod, setSalesOverviewPeriod] = useState<'daily' | 'weekly' | 'monthly' | 'yearly'>('daily');
@@ -212,6 +214,7 @@ export const EnterpriseExecutiveDashboard: React.FC<EnterpriseExecutiveDashboard
 
   // Date Preset Switcher
   const handlePresetChange = (preset: 'today' | '7days' | '30days' | 'this_month' | 'this_year' | 'custom') => {
+    setRestoreRange(null);
     setDatePreset(preset);
     const now = new Date();
     let s = new Date();
@@ -1125,7 +1128,7 @@ export const EnterpriseExecutiveDashboard: React.FC<EnterpriseExecutiveDashboard
       {/* Filters: one swipeable row that stays on top while scrolling */}
       <div className="sticky top-0 z-20 -mx-4 sm:mx-0 px-4 sm:px-3 py-2.5 bg-slate-950/95 backdrop-blur border-y sm:border sm:rounded-2xl border-slate-800 space-y-2">
         <div className="flex items-center gap-2 overflow-x-auto no-scrollbar" role="group" aria-label="ช่วงเวลา">
-          {[
+          {view !== 'cal' && [
             { id: 'today', label: 'วันนี้' },
             { id: '7days', label: '7 วัน' },
             { id: '30days', label: '30 วัน' },
@@ -1174,7 +1177,15 @@ export const EnterpriseExecutiveDashboard: React.FC<EnterpriseExecutiveDashboard
               key={id}
               role="tab"
               aria-selected={view === id}
-              onClick={() => setView(id)}
+              onClick={() => {
+                if (restoreRange && id !== 'history') {
+                  setDatePreset(restoreRange.preset);
+                  setStartDate(restoreRange.start);
+                  setEndDate(restoreRange.end);
+                  setRestoreRange(null);
+                }
+                setView(id);
+              }}
               className={`h-9 px-3.5 rounded-xl text-xs font-bold whitespace-nowrap shrink-0 transition ${
                 view === id ? 'bg-slate-100 text-slate-950' : 'text-slate-400 hover:text-slate-200'
               }`}
@@ -1183,11 +1194,11 @@ export const EnterpriseExecutiveDashboard: React.FC<EnterpriseExecutiveDashboard
             </button>
           ))}
         </div>
-        {datePreset === 'custom' && (
+        {datePreset === 'custom' && view !== 'cal' && (
           <div className="flex items-center gap-2 text-xs">
-            <input type="date" value={startDate} onChange={e => setStartDate(e.target.value)} className="flex-1 h-9 px-2 rounded-xl bg-slate-900 border border-slate-800 text-slate-200" />
+            <input type="date" value={startDate} onChange={e => (setRestoreRange(null), setStartDate(e.target.value))} className="flex-1 h-9 px-2 rounded-xl bg-slate-900 border border-slate-800 text-slate-200" />
             <span className="text-slate-500">ถึง</span>
-            <input type="date" value={endDate} onChange={e => setEndDate(e.target.value)} className="flex-1 h-9 px-2 rounded-xl bg-slate-900 border border-slate-800 text-slate-200" />
+            <input type="date" value={endDate} onChange={e => (setRestoreRange(null), setEndDate(e.target.value))} className="flex-1 h-9 px-2 rounded-xl bg-slate-900 border border-slate-800 text-slate-200" />
           </div>
         )}
       </div>
@@ -1199,6 +1210,8 @@ export const EnterpriseExecutiveDashboard: React.FC<EnterpriseExecutiveDashboard
           incomes={incomes}
           branchId={selectedBranchId}
           onOpenBills={day => {
+            // One day's bills; the period chosen before comes back when another tab is opened
+            setRestoreRange({ preset: datePreset, start: startDate, end: endDate });
             setDatePreset('custom');
             setStartDate(day);
             setEndDate(day);

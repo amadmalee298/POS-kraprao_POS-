@@ -3,7 +3,8 @@ import { ChevronLeft, ChevronRight, X } from 'lucide-react';
 import { usePOS } from '../../context/POSContext';
 import type { Expense, Order, OtherIncome } from '../../types';
 import { getLocalDateStr } from '../../utils/dateUtils';
-import { calendarMonth, COST_GROUP_LABELS, dayBreakdown, type CalendarDay } from '../../utils/salesCalendar';
+import { isVatRegistered } from '../../utils/accounting';
+import { calendarMonth, COST_GROUP_LABELS, dayBreakdown, dayOf, type CalendarDay } from '../../utils/salesCalendar';
 
 type Metric = 'sales' | 'net' | 'bills' | 'cost';
 
@@ -31,9 +32,28 @@ export const SalesCalendar: React.FC<{
   branchId: string;
   onOpenBills: (day: string) => void;
 }> = ({ orders, expenses, incomes, branchId, onOpenBills }) => {
-  const { loadHistory } = usePOS();
-  const today = useMemo(() => getLocalDateStr(new Date()), []);
-  const [month, setMonth] = useState(today.slice(0, 7));
+  const { loadHistory, settings } = usePOS();
+  const vatRegistered = isVatRegistered(settings);
+  // Today moves on at midnight on a till left open (checked every minute and when the screen comes back)
+  const [today, setToday] = useState(() => getLocalDateStr(new Date()));
+  useEffect(() => {
+    const tick = () => setToday(getLocalDateStr(new Date()));
+    const timer = window.setInterval(tick, 60_000);
+    window.addEventListener('focus', tick);
+    document.addEventListener('visibilitychange', tick);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener('focus', tick);
+      document.removeEventListener('visibilitychange', tick);
+    };
+  }, []);
+  const [month, setMonth] = useState(() => getLocalDateStr(new Date()).slice(0, 7));
+  // Still on the month that just ended: follow today into the new month
+  const lastToday = React.useRef(today);
+  useEffect(() => {
+    if (lastToday.current.slice(0, 7) !== today.slice(0, 7) && month === lastToday.current.slice(0, 7)) setMonth(today.slice(0, 7));
+    lastToday.current = today;
+  }, [today, month]);
   const [metric, setMetric] = useState<Metric>('sales');
   const [picked, setPicked] = useState<string | null>(null);
   // An older month is read from the cloud once (the device keeps the recent weeks)
@@ -41,7 +61,10 @@ export const SalesCalendar: React.FC<{
     void loadHistory(`${month}-01`);
   }, [month, loadHistory]);
 
-  const m = useMemo(() => calendarMonth(month, { orders, expenses, incomes }, branchId, today), [month, orders, expenses, incomes, branchId, today]);
+  const m = useMemo(
+    () => calendarMonth(month, { orders, expenses, incomes }, branchId, today, { vatRegistered, usefulLifeYears: settings.equipmentUsefulLifeYears }),
+    [month, orders, expenses, incomes, branchId, today, vatRegistered, settings.equipmentUsefulLifeYears]
+  );
   const value = (d: CalendarDay) => (metric === 'sales' ? d.sales : metric === 'net' ? d.net : metric === 'bills' ? d.bills : pctOf(d.cogs, d.sales));
   const open = m.days.filter(d => d.status === 'sale');
   const top = Math.max(1, ...open.map(d => Math.abs(value(d))));
@@ -153,7 +176,7 @@ export const SalesCalendar: React.FC<{
           </span>
           <span>
             <i className="inline-block w-3 h-3 rounded align-[-2px] mr-1 border border-dashed border-amber-500" />
-            มีค่าใช้จ่ายแต่ไม่มียอดขาย
+            จ่ายค่าใช้จ่ายประจำแต่ไม่มียอดขาย
           </span>
           <span>✍ มียอดขายที่บันทึกเอง</span>
         </div>
@@ -167,8 +190,8 @@ export const SalesCalendar: React.FC<{
             {m.bills.toLocaleString('th-TH')} บิล · เปิด {m.openDays} วัน
           </span>
         </div>
-        {row('ยอดขาย', m.sales, 'text-slate-100', m.manualSales ? `รวมยอดที่บันทึกเอง ฿${money(m.manualSales)}` : undefined)}
-        {row('− ต้นทุนวัตถุดิบ (ตามสูตรของเมนูที่ขาย)', -m.cogs, 'text-rose-300')}
+        {row(vatRegistered ? 'ยอดขาย (ก่อน VAT)' : 'ยอดขาย', m.sales, 'text-slate-100', m.manualSales ? `รวมยอดที่บันทึกเอง ฿${money(m.manualSales)}` : undefined)}
+        {row(m.cogsFromPurchases ? '− ต้นทุนวัตถุดิบ (ยอดซื้อวัตถุดิบ: ไม่มีบิลที่มีสูตร)' : '− ต้นทุนวัตถุดิบ (ตามสูตรของเมนูที่ขาย)', -m.cogs, 'text-rose-300')}
         {row('= กำไรขั้นต้น', m.grossProfit, 'text-slate-100')}
         {row(
           '− ค่าใช้จ่าย (เกลี่ยเท่ากันทุกวันที่เปิด)',
@@ -178,9 +201,9 @@ export const SalesCalendar: React.FC<{
         )}
         {row('= กำไรสุทธิ', m.net, m.net >= 0 ? 'text-emerald-300' : 'text-rose-300', undefined, true)}
         <p className="text-[10px] text-slate-500 mt-2">
-          ซื้อวัตถุดิบเดือนนี้ ฿{money(m.stockBought)} ไม่นับซ้ำ (คิดเป็นต้นทุนตอนขายแล้ว){m.equipmentBought ? ` · ซื้ออุปกรณ์ ฿${money(m.equipmentBought)} เป็นทรัพย์สิน` : ''}
+          {m.cogsFromPurchases ? `เดือนนี้บิลไม่มีต้นทุนตามสูตร จึงใช้ยอดซื้อวัตถุดิบ ฿${money(m.stockBought)} เป็นต้นทุน (เหมือนงบกำไรขาดทุน)` : `ซื้อวัตถุดิบเดือนนี้ ฿${money(m.stockBought)} ไม่นับซ้ำ (คิดเป็นต้นทุนตอนขายแล้ว)`}{m.equipmentBought ? ` · ซื้ออุปกรณ์ ฿${money(m.equipmentBought)} เป็นทรัพย์สิน (หักเป็นค่าเสื่อม)` : ''}
         </p>
-        {m.missingDays > 0 && <p className="text-[11px] text-amber-300 mt-1">⚠️ {m.missingDays} วันมีค่าใช้จ่ายแต่ไม่มียอดขาย (ลืมบันทึก?) กำไรอาจไม่ตรงกับความจริง</p>}
+        {m.missingDays > 0 && <p className="text-[11px] text-amber-300 mt-1">⚠️ {m.missingDays} วันจ่ายค่าใช้จ่ายประจำแต่ไม่มียอดขาย (ลืมบันทึก?) กำไรอาจไม่ตรงกับความจริง</p>}
       </div>
 
       {picked && (
@@ -209,7 +232,7 @@ const DaySheet: React.FC<{ day: CalendarDay; orders: Order[]; expenses: Expense[
   onOpenBills
 }) => {
   const b = useMemo(() => dayBreakdown(orders, day.date, branchId), [orders, day.date, branchId]);
-  const paid = expenses.filter(e => e.date && getLocalDateStr(e.date) === day.date && (branchId === 'all' || !e.branchId || e.branchId === branchId));
+  const paid = expenses.filter(e => e.date && dayOf(e.date) === day.date && (branchId === 'all' || !e.branchId || e.branchId === branchId));
   const topHour = Math.max(1, ...b.hours.map(h => h.sales));
   const line = (label: React.ReactNode, v: number, tone = 'text-slate-100', strong = false) => (
     <div className={`flex justify-between gap-2 py-1.5 ${strong ? 'border-t-2 border-slate-600 pt-2' : 'border-b border-slate-800/70'}`}>
